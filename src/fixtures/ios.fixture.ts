@@ -9,10 +9,15 @@ import { storedBackendCheck } from '@mobile/ios/app-backend-check';
 import {
   iosRuntimeProblem,
   outOfTextScopeReason,
+  SELECT_LANGUAGE_APPROVED_BUILD,
+  selectLanguageBlocked,
+  selectLanguageRuntimeProblem,
+  selectLanguageSimUdid,
   stagingOriginOf,
   TEXT_GATED_PROJECTS,
 } from '@mobile/ios/ios-preflight';
 import { type IosDriver, startIosSession } from '@mobile/ios/ios.session';
+import { resetAppData, startSelectLanguageSession } from '@mobile/ios/select-language.session';
 import { restrictDriver, type SpecDriver } from '@mobile/ios/spec-driver';
 import { IosAccountScreen } from '@mobile/ios/screens/account.screen';
 import { IosAppShellScreen } from '@mobile/ios/screens/app-shell.screen';
@@ -30,6 +35,7 @@ import { IosRegistrationScreen } from '@mobile/ios/screens/registration.screen';
 import { IosLoginScreen } from '@mobile/ios/screens/login.screen';
 import { IosNewPasswordScreen } from '@mobile/ios/screens/new-password.screen';
 import { IosOtpScreen } from '@mobile/ios/screens/otp.screen';
+import { IosSelectLanguageScreen } from '@mobile/ios/screens/select-language.screen';
 import { type IosAppText, iosAppText } from '@test-data/ios-app.data';
 import { GUEST_FORM_TEXT_SCOPE } from '@test-data/ios-verified-text';
 
@@ -40,6 +46,8 @@ interface IosWorkerFixtures {
   iosDriver: IosDriver | null;
   /** Simulator runs: the request guard, started before the session. Null for device runs. */
   iosGuard: IosGuard | null;
+  /** Why the Select Language suite cannot run, or undefined (its own narrow approval). */
+  selectLanguageProblem: string | undefined;
 }
 
 interface IosFixtures {
@@ -73,6 +81,15 @@ interface IosFixtures {
    * confirmed usable. The Individual account is excluded.
    */
   iosDealerAccount: BackendAccount;
+  /**
+   * TEST-scoped (not shared with any other fixture): resets ONLY the Select Language suite's own
+   * app data (see select-language.session.ts) and starts a fresh session on it, so every test
+   * sees the one-time first-launch screen again and the suite's tests stay independent of order.
+   */
+  selectLanguageDriver: IosDriver;
+  selectLanguageScreen: IosSelectLanguageScreen;
+  selectLanguageAppShell: IosAppShellScreen;
+  selectLanguageAdvertisementSheet: IosAdvertisementSheetScreen;
 }
 
 export const test = base.extend<IosFixtures, IosWorkerFixtures>({
@@ -228,6 +245,38 @@ export const test = base.extend<IosFixtures, IosWorkerFixtures>({
   },
   advertisementSheet: async ({ screenDriver }, use) => {
     await use(new IosAdvertisementSheetScreen(screenDriver));
+  },
+  selectLanguageProblem: [
+    // eslint-disable-next-line no-empty-pattern
+    async ({}, use) => {
+      await use(selectLanguageBlocked());
+    },
+    { scope: 'worker' },
+  ],
+  selectLanguageDriver: async ({ selectLanguageProblem }, use, testInfo) => {
+    testInfo.skip(Boolean(selectLanguageProblem), selectLanguageProblem);
+    const udid = selectLanguageSimUdid();
+    await resetAppData(udid, SELECT_LANGUAGE_APPROVED_BUILD.bundleId);
+    const runtimeProblem = await selectLanguageRuntimeProblem(udid);
+    testInfo.skip(Boolean(runtimeProblem), runtimeProblem);
+    if (runtimeProblem) return; // Not reached: skip() ends the test.
+    const driver = await startSelectLanguageSession(
+      envConfig.appiumURL,
+      udid,
+      SELECT_LANGUAGE_APPROVED_BUILD.bundleId,
+      process.env.IOS_PLATFORM_VERSION?.trim() || '27.0',
+    );
+    await use(driver);
+    await driver.deleteSession().catch(() => undefined);
+  },
+  selectLanguageScreen: async ({ selectLanguageDriver }, use) => {
+    await use(new IosSelectLanguageScreen(selectLanguageDriver));
+  },
+  selectLanguageAppShell: async ({ selectLanguageDriver }, use) => {
+    await use(new IosAppShellScreen(selectLanguageDriver));
+  },
+  selectLanguageAdvertisementSheet: async ({ selectLanguageDriver }, use) => {
+    await use(new IosAdvertisementSheetScreen(selectLanguageDriver));
   },
   // `driver` comes first, so a blocked or skipped test never reads the account.
   iosDealerAccount: async ({ driver }, use, testInfo) => {

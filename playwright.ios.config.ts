@@ -46,7 +46,7 @@ export default defineConfig<LanguageOptions>({
     {
       name: 'ios',
       testMatch: '**/*.spec.ts',
-      testIgnore: '**/*.backoffice.spec.ts',
+      testIgnore: ['**/*.backoffice.spec.ts', '**/select-language.spec.ts'],
       use: { language: 'en' },
     },
     // Guest app checks of records the back office creates (as Dev Root) and deletes after each
@@ -98,6 +98,20 @@ export default defineConfig<LanguageOptions>({
           {
             name: 'ios-registration-e2e',
             testMatch: '**/*.e2e.ts',
+            use: { language: 'en' as const },
+          },
+        ]
+      : []),
+    // Select Language suite: the app's own narrow approval (IOS_SELECT_LANGUAGE_APPROVED, see
+    // src/mobile/ios/ios-preflight.ts), entirely separate from the device/simulator safety matrix
+    // above. Present only when requested explicitly: IOS_SELECT_LANGUAGE=true
+    // (npm run test:ios:select-language). The `language` option is unused (the suite picks both
+    // languages itself); declared only to satisfy the shared website fixture's option type.
+    ...(process.env.IOS_SELECT_LANGUAGE === 'true'
+      ? [
+          {
+            name: 'ios-select-language',
+            testMatch: '**/select-language.spec.ts',
             use: { language: 'en' as const },
           },
         ]

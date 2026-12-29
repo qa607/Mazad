@@ -21,6 +21,21 @@ export class IosAppShellScreen extends IosScreen {
     return this.driver.$(this.buttonSelector(label));
   }
 
+  /**
+   * True when the tab bar is laid out right-to-left: the Home tab sits to the RIGHT of the More
+   * tab (their x positions are compared, never a hardcoded side). Observed directly on a freshly
+   * booted iOS Simulator (iPhone 17, iOS 27.0), build com.motory.dealer 8.4 (1209), 2026-12-29:
+   * English has Home at the leading (left) edge and More at the trailing (right) edge; Arabic
+   * mirrors the whole bar, Home trailing (right) and More leading (left). Native iOS mirrors
+   * element FRAMES for RTL, not their order in the accessibility tree, so this reads actual
+   * on-screen position rather than relying on traversal order.
+   */
+  async isTabBarRtl(homeLabel: string, moreLabel: string): Promise<boolean> {
+    const home = await this.tab(homeLabel).getLocation();
+    const more = await this.tab(moreLabel).getLocation();
+    return home.x > more.x;
+  }
+
   homeTab(label: string) {
     return this.idOr(IDS.appShell.homeTab, () => this.tab(label));
   }

@@ -250,6 +250,58 @@ export function stagingOriginOf(config: IosConfig): string {
 }
 
 /**
+ * The iOS Select Language suite (tests-ios/select-language.spec.ts) has its OWN narrow approval,
+ * entirely separate from APPROVED_IOS_BUILDS / IOS_NETWORK_GUARD_READY / IOS_DEVICE_RUNS_APPROVED
+ * above: QA owner, 2026-12-29, scoped to the one-time, first-launch language picker on a freshly
+ * booted iOS Simulator (iPhone 17, 97280C37-F455-413F-855F-2520B97308AB, iOS 27.0), build
+ * com.motory.dealer 8.4 (1209). The screen itself makes no account or backend-mutating call; this
+ * suite does nothing beyond picking a language, reading labels/layout direction and navigating
+ * (plus resetting ONLY this app's own data to see the screen again; see
+ * select-language.session.ts). The backend this build talks to is NOT independently verified (no
+ * stored "baseUrl" preference was found in its container, unlike the approved device build above);
+ * this approval does not extend to any other iOS suite, build or simulator, and it never sets
+ * IOS_NETWORK_GUARD_READY or adds anything to APPROVED_IOS_BUILDS. Changed in code review only.
+ */
+export const SELECT_LANGUAGE_APPROVED_BUILD = {
+  bundleId: 'com.motory.dealer',
+  version: '8.4',
+  build: '1209',
+} as const;
+
+/** Why the Select Language suite must not run, or undefined (the one dedicated switch). */
+export function selectLanguageBlocked(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  return env.IOS_SELECT_LANGUAGE_APPROVED === 'true'
+    ? undefined
+    : 'Blocked: the iOS Select Language suite (simulator, build 8.4/1209) is not approved for this run (IOS_SELECT_LANGUAGE_APPROVED).';
+}
+
+/** IOS_SIM_UDID, validated as a simulator UDID. Refuses an unset or malformed value. */
+export function selectLanguageSimUdid(env: NodeJS.ProcessEnv = process.env): string {
+  const udid = env.IOS_SIM_UDID?.trim();
+  if (!udid || !/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i.test(udid)) {
+    throw new Error('IOS_SIM_UDID must be a simulator UDID for the Select Language suite.');
+  }
+  return udid;
+}
+
+/** Why the installed simulator app is not the one approved for this suite, or undefined. */
+export async function selectLanguageRuntimeProblem(udid: string): Promise<string | undefined> {
+  const apps = await readInstalledSimApps(udid);
+  const app = apps.find((a) => a.bundleIdentifier === SELECT_LANGUAGE_APPROVED_BUILD.bundleId);
+  if (!app) return `${SELECT_LANGUAGE_APPROVED_BUILD.bundleId} is not installed on the simulator.`;
+  if (
+    app.version !== SELECT_LANGUAGE_APPROVED_BUILD.version ||
+    app.bundleVersion !== SELECT_LANGUAGE_APPROVED_BUILD.build
+  ) {
+    return (
+      `Installed ${SELECT_LANGUAGE_APPROVED_BUILD.bundleId} is ${app.version} (${app.bundleVersion}), but the ` +
+      `Select Language suite is approved only for ${SELECT_LANGUAGE_APPROVED_BUILD.version} (${SELECT_LANGUAGE_APPROVED_BUILD.build}).`
+    );
+  }
+  return undefined;
+}
+
+/**
  * Full preflight before a session: the static gates, then Appium readiness, then the build
  * actually installed on the device, then the app's stored backend setting (only reached when
  * everything before it passes). Every step fails closed.
